@@ -1,0 +1,395 @@
+'use strict';
+// Bump VERSION whenever any app file changes. Cache name is unique to this app URL.
+const VERSION = '1.0.0';
+const PREFIX = 'my-week-shell-' + self.registration.scope + '-';
+const CACHE = PREFIX + VERSION;
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'pwa.js', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable.png'].map(file => new URL(file, self.registration.scope).href);
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(url => new Request(url, {cache: 'reload'})))));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith(PREFIX) && name !== CACHE) await caches.delete(name);
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  const base = new URL(self.registration.scope);
+  const isEntry = request.mode === 'navigate' && (url.pathname === base.pathname || url.pathname === base.pathname + 'index.html');
+  const key = isEntry ? FILES[1] : url.href;
+  if (!FILES.includes(key)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    try {
+      const response = await fetch(request);
+      if (response.ok && response.type === 'basic') await cache.put(key, response.clone());
+      return response;
+    } catch (_) {
+      return new Response('My Week is not cached. Reconnect to the internet and open the app again.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}});
+    }
+  })());
+});
+self.addEventListener('message', event => {
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
+  if (event.data?.type === 'CHECK_OFFLINE' && event.ports[0]) {
+    event.waitUntil((async () => {
+      try {
+        const cache = await caches.open(CACHE);
+        const matches = await Promise.all(FILES.map(url => cache.match(url)));
+        event.ports[0].postMessage({ready: matches.every(Boolean), version: VERSION});
+      } catch (_) { event.ports[0].postMessage({ready: false}); }
+    })());
+  }
+});
+
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5754aa">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="My Week">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="color-scheme" content="light">
+<title>My Week | Personal Planner</title>
+<style>
+:root{--ink:#21283b;--muted:#657084;--line:#e4e7ef;--bg:#f5f6fa;--white:#fff;--accent:#5754aa;--accent2:#47438d;--soft:#eeedfc;--green:#237a61;--green-bg:#e5f5ed;--shadow:0 4px 18px #25274909;--radius:16px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);font-synthesis:none}*{box-sizing:border-box}body{margin:0;min-height:100vh}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #9e9ce9;outline-offset:3px}button{border:1px solid var(--line);background:white;color:var(--ink);border-radius:10px;min-height:38px;padding:9px 13px;display:inline-flex;gap:7px;align-items:center;justify-content:center;line-height:1.2;font-weight:650;font-size:13px}button:hover{background:#f2f2fa;border-color:#cbcae9}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button.primary:hover{background:var(--accent2)}button.ghost{background:transparent;border-color:transparent}button.ghost:hover{background:var(--soft)}button.icon-only{padding:8px;min-width:38px}button.danger{color:#a33045;border-color:#f0d6db}button.danger:hover{background:#fce9ed}.icon{width:18px;height:18px;flex:none;display:inline-block;vertical-align:middle;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}a{color:var(--accent2)}.topbar{background:white;border-bottom:1px solid var(--line)}.topinner{max-width:1640px;margin:0 auto;padding:17px 30px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{display:flex;align-items:center;gap:12px}.brandmark{width:42px;height:42px;border-radius:13px;background:var(--accent);color:white;display:grid;place-items:center}.brandmark .icon{width:24px;height:24px}.brandname{font-size:19px;font-weight:800;letter-spacing:-.7px}.brandsub{font-size:11px;color:var(--muted);margin-top:2px}.topactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.save-status{font-size:12px;color:var(--green);display:flex;align-items:center;gap:5px;margin-right:5px;white-space:nowrap}.save-status.warn{color:#a33045}.save-status .icon{width:15px;height:15px}.wrap{max-width:1640px;margin:0 auto;padding:27px 30px 40px}.hero{display:flex;align-items:stretch;gap:14px;margin-bottom:23px}.greeting{flex:1;background:linear-gradient(120deg,#35365d,#504b8d);color:white;border-radius:var(--radius);padding:24px 28px;position:relative;overflow:hidden;min-width:0;display:flex;flex-direction:column;justify-content:center}.greeting:after{content:"";position:absolute;right:-55px;top:-100px;width:250px;height:250px;border-radius:50%;border:1px solid #ffffff20;box-shadow:0 0 0 35px #ffffff08,0 0 0 70px #ffffff06;pointer-events:none}.eyebrow{font-size:11px;letter-spacing:1.7px;text-transform:uppercase;font-weight:750;opacity:.78}.greeting h1{font-size:clamp(25px,3vw,36px);margin:9px 0 7px;letter-spacing:-1.1px;line-height:1.15;position:relative;z-index:1;overflow-wrap:anywhere}.greeting p{font-size:14px;color:#eeedff;margin:0;line-height:1.5;position:relative;z-index:1}.stats{background:white;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:var(--radius);display:flex;align-items:center;gap:17px;padding:20px 24px;min-width:320px}.ring{width:92px;height:92px;flex:none;border-radius:50%;background:conic-gradient(var(--green) 0deg,#edf0f4 0);display:grid;place-items:center;position:relative}.ring:before{content:"";width:74px;height:74px;border-radius:50%;background:white;position:absolute}.ring-value{position:relative;font-size:23px;font-weight:800;letter-spacing:-.9px}.stats-info{min-width:145px}.stats-info h2{font-size:13px;font-weight:700;margin:0 0 6px;color:var(--muted)}.stats-number{font-size:26px;font-weight:800;letter-spacing:-.8px;line-height:1.1}.stats-detail{font-size:12px;color:var(--muted);margin-top:7px}.week-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:13px;margin:0 0 13px}.week-label{display:flex;align-items:center;gap:10px;min-width:0}.week-label h2{font-size:22px;letter-spacing:-.7px;margin:0;font-weight:800;line-height:1.2}.week-label .sub{font-size:12px;color:var(--muted);margin-top:4px}.week-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.jump{width:137px;padding:8px;border:1px solid var(--line);background:white;border-radius:10px;font-size:12px;min-height:38px;color:var(--ink)}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:15px}.filters{display:flex;gap:6px;flex-wrap:wrap}.filter{font-size:12px;padding:8px 10px;min-height:34px;border-color:transparent;background:transparent;color:var(--muted);font-weight:650;white-space:nowrap}.filter[aria-pressed="true"]{background:white;color:var(--accent2);border-color:#d8d7f4;box-shadow:0 1px 4px #22224408}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:var(--cat)}.school{--cat:#4164b5;--catbg:#eaf0ff;--catink:#36569e}.daily{--cat:#8b5bb7;--catbg:#f2eafd;--catink:#71479a}.dance{--cat:#ca6388;--catbg:#fceaf1;--catink:#a84369}.track{--cat:#319274;--catbg:#e3f4ec;--catink:#23765b}.other{--cat:#c28a35;--catbg:#fff1d8;--catink:#956315}.week-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:11px;align-items:stretch}.day{border:1px solid var(--line);border-radius:14px;background:white;box-shadow:var(--shadow);display:flex;flex-direction:column;min-width:0;min-height:282px;overflow:hidden}.day.today{border:2px solid #8d89ce;box-shadow:0 3px 14px #514ca217}.day-head{padding:13px 11px 11px;border-bottom:1px solid var(--line)}.day.today .day-head{background:#f2f1ff}.day-label{display:flex;justify-content:space-between;align-items:center;gap:4px}.day-name{font-size:12px;text-transform:uppercase;font-weight:750;letter-spacing:.8px;color:var(--muted)}.day.today .day-name{color:var(--accent2)}.today-pill{color:var(--accent2);font-size:9px;font-weight:800;background:#e0ddfb;padding:3px 5px;border-radius:5px;letter-spacing:.3px}.day-date{font-size:28px;font-weight:800;letter-spacing:-1px;line-height:1.13;margin-top:5px}.day-month{font-size:11px;color:var(--muted);font-weight:500;letter-spacing:0}.day-progress{display:flex;align-items:center;gap:6px;margin-top:10px}.progress-line{height:4px;background:#edf0f4;flex:1;border-radius:4px;overflow:hidden}.progress-line span{display:block;height:100%;background:var(--green);border-radius:4px}.day-progress small{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}.day-body{padding:8px;display:flex;flex-direction:column;gap:7px;flex:1}.task{display:flex;align-items:flex-start;gap:7px;padding:9px 7px;background:#fafaff;border:1px solid #ebeaf3;border-left:3px solid var(--cat);border-radius:9px;min-width:0}.task.completed{background:#f7faf8;border-color:#e6eee9;border-left-color:var(--cat)}.task-check{position:relative;appearance:none;-webkit-appearance:none;margin:2px 0 0;width:19px;height:19px;min-width:19px;cursor:pointer;border:1.6px solid #a4adbf;background:white;border-radius:5px;display:grid;place-items:center}.task-check:checked{background:var(--green);border-color:var(--green)}.task-check:checked:after{content:"";width:8px;height:4px;border:solid white;border-width:0 0 2px 2px;transform:rotate(-45deg) translateY(-1px)}.task-main{min-width:0;flex:1}.task-title{font-size:12px;line-height:1.35;font-weight:680;overflow-wrap:anywhere;margin:0 0 6px}.completed .task-title{text-decoration:line-through;color:#6b7880;font-weight:550}.task-meta{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.category-pill{font-size:10px;line-height:1.1;max-width:100%;padding:3px 5px;background:var(--catbg);color:var(--catink);border-radius:5px;font-weight:700;white-space:normal}.task-time{color:var(--muted);font-size:10px;white-space:nowrap}.task-notes{font-size:11px;color:#657084;line-height:1.35;overflow-wrap:anywhere;margin-top:5px;white-space:pre-wrap;max-height:4.2em;overflow:hidden}.task-edit{background:transparent;border:0;border-radius:5px;min-height:20px;min-width:20px;padding:0;color:#737d8e;align-self:flex-start}.task-edit .icon{width:15px;height:15px}.task-edit:hover{background:#e7e5f8;color:var(--accent2)}.empty{color:#8991a0;font-size:12px;text-align:center;padding:20px 2px;line-height:1.4;flex:1;display:grid;place-content:center;min-height:65px}.add-day{background:transparent;border:1px dashed #d8dbe7;color:#6d7190;min-height:35px;font-size:12px;width:100%;margin-top:auto}.add-day:hover{background:#f3f1ff;color:var(--accent2);border-color:#b0abdf}.bottom-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.panel{background:white;border:1px solid var(--line);border-radius:var(--radius);padding:17px 20px;box-shadow:var(--shadow);min-width:0}.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.panel h2{font-size:15px;margin:0;letter-spacing:-.2px}.panel p{font-size:12px;color:var(--muted);margin:5px 0 10px;line-height:1.5}.upcoming-item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}.upcoming-item:last-child{border-bottom:0}.upcoming-date{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;width:42px;height:42px;border-radius:9px;background:#f3f4f8;font-weight:800;font-size:16px;line-height:1.05}.upcoming-date span{font-size:9px;font-weight:650;color:var(--muted);text-transform:uppercase;margin-bottom:3px}.upcoming-name{font-weight:650;overflow-wrap:anywhere}.upcoming-name small{display:block;color:var(--muted);font-weight:500;margin-top:3px}.upcoming-item .category-pill{margin-left:auto;flex:none}.reflection{display:grid;grid-template-columns:1fr 1fr;gap:10px}.reflection label{font-size:12px;font-weight:650;display:block;margin-bottom:5px}.reflection textarea{width:100%;min-height:77px;resize:vertical;border-radius:9px;border:1px solid var(--line);background:#fafbfe;padding:9px 10px;font-size:12px;line-height:1.5;color:var(--ink)}.footer{margin-top:15px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);line-height:1.5}.starter{margin:0 0 17px;background:#fff;border:1px solid #dedcf4;border-radius:13px;padding:13px 16px;display:flex;align-items:center;gap:12px}.starter .starter-icon{width:36px;height:36px;display:grid;place-items:center;background:var(--soft);color:var(--accent2);border-radius:10px;flex:none}.starter-copy{flex:1}.starter-copy strong{font-size:13px}.starter-copy p{font-size:12px;color:var(--muted);margin:4px 0 0;line-height:1.4}.starter[hidden]{display:none}.warning{padding:12px 15px;background:#fff1e0;border:1px solid #efcc9f;color:#7e4e13;border-radius:10px;margin:0 0 15px;font-size:13px}.warning[hidden]{display:none}dialog{width:min(520px,calc(100% - 28px));max-height:calc(100% - 28px);border:1px solid var(--line);border-radius:18px;padding:0;box-shadow:0 20px 75px #20203933;overflow:auto;color:var(--ink)}dialog::backdrop{background:#25283f70;backdrop-filter:blur(2px)}.dialog-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:21px 23px 15px;border-bottom:1px solid var(--line)}.dialog-header h2{font-size:20px;letter-spacing:-.5px;margin:0 0 4px}.dialog-header p{font-size:12px;color:var(--muted);margin:0;line-height:1.45}.dialog-body{padding:18px 23px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:13px}.field{display:flex;flex-direction:column;gap:5px;min-width:0}.field.full{grid-column:1/-1}.field label,.field-label{font-weight:680;font-size:12px;color:#444b60}.field input,.field select,.field textarea{width:100%;border:1px solid #dce0ea;border-radius:9px;padding:10px 11px;min-height:40px;background:#fff;color:var(--ink);font-size:14px;min-width:0}.field textarea{resize:vertical;min-height:75px}.field small{font-size:11px;color:var(--muted);line-height:1.5}.field[hidden]{display:none}.days-select{display:flex;gap:5px;flex-wrap:wrap}.days-select label{display:flex;gap:4px;align-items:center;border:1px solid var(--line);padding:6px;border-radius:7px;background:#f9f9fd}.days-select input{width:15px;height:15px;min-height:0;accent-color:var(--accent);margin:0}.dialog-footer{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:15px 23px 19px;border-top:1px solid var(--line)}.dialog-footer>div{display:flex;gap:7px;flex-wrap:wrap}.dialog-footer .right{margin-left:auto}.dialog-footer [hidden]{display:none}.option-block{border:1px solid var(--line);padding:14px;border-radius:12px;margin-bottom:10px}.option-block h3{font-size:14px;margin:0 0 6px}.option-block p{font-size:12px;margin:0 0 10px;line-height:1.5;color:var(--muted)}.option-block .field{margin-bottom:10px}.option-actions{display:flex;gap:8px;flex-wrap:wrap}.list-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}.list-row:last-child{border:0}.list-name{flex:1;min-width:0;overflow-wrap:anywhere}.list-name strong{font-size:14px}.list-name small{display:block;font-size:11px;color:var(--muted);margin-top:4px}.toast{position:fixed;bottom:20px;right:20px;max-width:calc(100% - 40px);padding:12px 17px;background:#272b43;color:white;border-radius:12px;box-shadow:0 4px 20px #22224425;font-size:13px;z-index:5;pointer-events:none;opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s}.toast.show{opacity:1;transform:translateY(0)}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:1350px){.week-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.day{min-height:245px}}@media(max-width:900px){.week-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.wrap,.topinner{padding-left:18px;padding-right:18px}.stats{min-width:260px;padding:16px;gap:12px}.ring{width:72px;height:72px}.ring:before{width:58px;height:58px}.ring-value{font-size:18px}.stats-number{font-size:22px}}@media(max-width:650px){.hero{flex-direction:column}.greeting{padding:22px}.stats{min-width:0}.week-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bottom-grid{grid-template-columns:1fr}.topinner{padding:12px 13px;flex-wrap:wrap}.topactions{gap:5px}.topactions button{font-size:12px;padding:8px}.save-status{font-size:11px}.wrap{padding:19px 13px 30px}.week-label h2{font-size:19px}.starter{align-items:flex-start;flex-wrap:wrap}.starter-copy{min-width:170px}.week-header{gap:10px}.day{min-height:210px}}@media(max-width:365px){.week-grid{grid-template-columns:1fr}.fields,.reflection{grid-template-columns:1fr}.field.full{grid-column:auto}.topactions{width:100%}}@media print{body{background:white}.topactions,.toolbar,.week-nav,.add-day,.task-edit,.starter,.footer,.toast,.warning{display:none!important}.topinner,.wrap{padding:10px}.hero{margin-bottom:10px}.greeting{background:#eee;color:#222}.greeting p{color:#333}.greeting:after{display:none}.week-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.day,.panel,.stats{box-shadow:none;break-inside:avoid}.day{min-height:145px}.bottom-grid{break-inside:avoid}.task{print-color-adjust:exact;-webkit-print-color-adjust:exact}.task-check{print-color-adjust:exact;-webkit-print-color-adjust:exact}.reflection textarea{resize:none}}
+
+/* Tablet-first app shell */
+[hidden]{display:none!important}body{padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);-webkit-tap-highlight-color:transparent}button,.jump{min-height:44px;touch-action:manipulation}.topbar{position:sticky;top:env(safe-area-inset-top);z-index:4}.topinner{padding-block:12px}.topactions{justify-content:flex-end}.topstatus{display:flex;flex-direction:column;gap:4px;align-items:flex-end}.offline-status{font-size:11px;color:var(--muted);white-space:normal}.offline-status.ready{color:var(--green)}.appnav{display:flex;gap:5px;margin:0 auto;padding:0 30px 10px;max-width:1640px}.appnav button{flex:1;background:transparent;border:0;color:var(--muted);font-size:14px;min-height:46px}.appnav button[aria-current="page"]{background:var(--soft);color:var(--accent2)}.appnav .icon{width:19px;height:19px}.wrap{padding-top:20px}.task-check{width:26px;height:26px;min-width:26px;margin-top:8px}.task-check:checked:after{width:11px;height:6px}.task-edit{min-height:44px;min-width:44px;display:grid;place-items:center}.task-edit .icon{width:18px;height:18px}.task-title{font-size:14px;margin:5px 0}.task-time,.category-pill{font-size:11px}.task-notes{font-size:12px;max-height:none}.task{padding:8px;gap:8px}.day-body{padding:9px}.add-day,.filter{min-height:44px}.field input,.field select,.field textarea,.reflection textarea{font-size:16px;min-height:44px}.dialog-footer button{min-height:44px}dialog{max-height:calc(100dvh - 28px);max-width:calc(100vw - 24px)}.today-layout,.review-layout{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}.today-layout .task{padding:10px 12px;min-height:66px}.today-layout .task-title{font-size:16px}.today-layout .task-check{width:30px;height:30px;min-width:30px}.today-layout .task-meta{gap:8px}.today-layout .task-edit{margin-left:auto}.today-layout .task-notes{font-size:13px}.today-layout .panel{align-self:start}.today-list{display:grid;gap:8px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 14px}.section-title h2{font-size:23px;letter-spacing:-.6px;margin:0}.section-title p{font-size:13px;color:var(--muted);margin:5px 0 0}.review-line{margin:13px 0}.review-label{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:6px}.review-meter{height:9px;background:#edf0f4;border-radius:6px;overflow:hidden}.review-meter span{display:block;height:100%;background:var(--cat,var(--green));border-radius:6px}.review-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}.review-stat{background:var(--soft);padding:14px;border-radius:12px}.review-stat strong{display:block;color:var(--accent2);font-size:27px}.review-stat span{font-size:12px;color:var(--muted)}.planning-actions{display:flex;gap:8px;flex-wrap:wrap}.review-week{display:flex;align-items:center;gap:12px;margin:10px 0}.review-week .review-meter{flex:1}.review-week button{flex:none}.review-week span:last-child{font-size:13px;min-width:38px;text-align:right}.past-label{color:var(--muted);font-size:12px;margin:12px 0 8px}.review-layout .panel{align-self:start}.review-note{margin-top:14px!important}.ios-help{font-size:12px;line-height:1.5;color:var(--muted)}.offline-status:not(.ready){color:#875619}
+@media(min-width:901px) and (max-width:1350px){.week-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.day{min-height:230px}}@media(min-width:1351px){.week-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:900px){.appnav{padding-inline:18px}.week-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.today-layout,.review-layout{grid-template-columns:1fr 1fr}.topactions button{font-size:12px}.task-title{font-size:14px}}@media(max-width:650px){.topbar{position:static}.topinner{gap:8px}.topactions{justify-content:flex-start;width:100%}.topstatus{width:100%;flex-direction:row;justify-content:space-between;align-items:center}.appnav{position:fixed;bottom:0;left:0;right:0;padding:6px max(5px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(5px,env(safe-area-inset-left));background:white;border-top:1px solid var(--line);z-index:5;gap:2px}.appnav button{font-size:10px;flex-direction:column;gap:3px;padding:4px 1px;min-height:50px}.wrap{padding-bottom:calc(85px + env(safe-area-inset-bottom))}.today-layout,.review-layout{grid-template-columns:1fr}.week-grid{grid-template-columns:1fr}.day{min-height:150px}.toast{bottom:calc(80px + env(safe-area-inset-bottom))}.hero{gap:10px}.section-title h2{font-size:20px}}@media print{.appnav,.topstatus,.planning-actions,.section-title button,.review-week button{display:none!important}.topbar{position:static}.wrap{padding-bottom:10px}.today-layout,.review-layout{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topinner"><div class="brand"><div class="brandmark" id="brandIcon"></div><div><div class="brandname">My Week</div><div class="brandsub">Your personal planner</div></div></div><div class="topactions"><div class="topstatus"><span class="save-status" id="saveStatus" role="status"></span><span id="offlineStatus" class="offline-status" role="status">Preparing offline mode...</span></div><button id="allTasksBtn">All tasks</button><button id="settingsBtn">Settings &amp; backup</button><button class="primary" id="newTaskBtn">Add task</button></div></div><nav class="appnav" aria-label="Planner sections"><button data-view="today" aria-current="page">Today</button><button data-view="week">My Week</button><button data-view="school">Homework</button><button data-view="activities">Activities</button><button data-view="progress">Progress</button></nav></header>
+<main class="wrap">
+<div class="warning" id="storageWarning" role="alert" hidden>Automatic saving is unavailable in this browser. Your changes are in memory only. Export a backup before closing this page.</div>
+<section class="hero" aria-label="Weekly overview"><div class="greeting"><div class="eyebrow">Plan &middot; Do &middot; Grow</div><h1 id="greeting">Make this week yours.</h1><p>One task at a time. Small steps make big things happen.</p></div><div class="stats"><div class="ring" id="ring" role="img" aria-label="0 percent complete"><div class="ring-value" id="percent">0%</div></div><div class="stats-info"><h2>Week's progress</h2><div class="stats-number" id="statsNumber">0 / 0</div><div class="stats-detail" id="statsDetail">No tasks planned yet</div></div></div></section>
+<section class="starter" id="starter" hidden><div class="starter-icon" id="starterIcon"></div><div class="starter-copy"><strong>Start with a simple routine</strong><p>Add three editable example routines: check homework, pack your school bag, and tidy your space. Or create your own tasks.</p></div><button id="starterBtn">Add starter routine</button><button class="ghost icon-only" id="dismissStarter" aria-label="Dismiss starter suggestion"></button></section>
+<section id="todayView" aria-labelledby="todayTitle"><div class="section-title"><div><h2 id="todayTitle">Today</h2><p id="todayDate"></p></div><button class="primary" id="todayAdd">+ Add today's task</button></div><div class="today-layout"><section class="panel"><div class="panel-heading"><h2>Today's checklist</h2><span id="todayCount" class="past-label"></span></div><div id="todayList" class="today-list"></div></section><div class="today-list"><section class="panel"><h2>Homework to catch up on</h2><p>Unfinished homework from the past 30 days.</p><div id="overdueList" class="today-list"></div></section><section class="panel"><h2>Plan ahead</h2><p>Review your next seven days and add homework, practices and routines.</p><div class="planning-actions"><button id="planWeek">Review this week</button><button id="planNext">Plan next week</button></div></section></div></div></section>
+<section id="weekView" aria-labelledby="weekTitle"><div class="week-header"><div class="week-label"><div><h2 id="weekTitle"></h2><div class="sub" id="weekSubtitle"></div></div></div><div class="week-nav"><button class="icon-only" id="prevWeek" aria-label="Previous week"></button><button id="todayBtn">This week</button><button class="icon-only" id="nextWeek" aria-label="Next week"></button><label class="sr-only" for="jumpDate">Jump to a date</label><input type="date" class="jump" id="jumpDate" title="Jump to any date"></div></div><div class="toolbar"><div class="filters" id="filters" aria-label="Filter by category"></div><button id="printBtn" class="ghost">Print week</button></div><div id="weekGrid" class="week-grid"></div></section>
+<section id="progressView" hidden><div class="section-title"><div><h2>My progress &amp; weekly review</h2><p id="reviewDate"></p></div><div class="week-nav"><button id="reviewPrev" aria-label="Review previous week">&#8592;</button><button id="reviewCurrent">This week</button><button id="reviewNext" aria-label="Review next week">&#8594;</button><button id="reviewPrint">Print review</button></div></div><div class="review-layout"><section class="panel"><h2>Weekly accomplishments</h2><div id="reviewStats" class="review-stats"></div><div id="categoryReview"></div><p class="review-note">Every completed task counts. Empty days do not count against your progress.</p></section><section class="panel"><h2>Recent weeks</h2><p>Compare this week with the three previous weeks, or open any week.</p><div id="recentWeeks"></div><h2 style="margin-top:20px">Sunday planning</h2><p>Review your wins, choose one improvement, then prepare for the week ahead. Review this summary together with a parent if helpful.</p><button id="reviewPlan" class="primary">Plan next week</button></section></div></section>
+<div class="bottom-grid" id="bottomPanels"><section class="panel" id="upcomingPanel"><div class="panel-heading"><h2>Coming up next</h2><span style="font-size:11px;color:var(--muted)">Next 14 days</span></div><div id="upcoming"></div></section><section class="panel" id="reflectionPanel"><div class="panel-heading"><h2>My weekly reflection</h2></div><p>A quick check-in for the week you're viewing. Celebrate progress and plan one improvement.</p><div class="reflection"><div><label for="weeklyWin">Something I did well</label><textarea id="weeklyWin" maxlength="1000" placeholder="I'm proud of..."></textarea></div><div><label for="weeklyNext">Something to improve</label><textarea id="weeklyNext" maxlength="1000" placeholder="Next week I will..."></textarea></div></div></section></div>
+<footer class="footer"><span>Works offline after setup &middot; No accounts or tracking.</span><span>Keep a backup of your planner in Settings &amp; backup.</span></footer>
+</main>
+<dialog id="taskDialog"><form id="taskForm"><div class="dialog-header"><div><h2 id="taskDialogTitle">New task</h2><p id="taskDialogSub">Add something to your plan.</p></div><button type="button" class="ghost icon-only" data-close="taskDialog" aria-label="Close"></button></div><div class="dialog-body"><div class="fields"><div class="field full"><label for="taskTitle">Task or event name *</label><input id="taskTitle" required maxlength="120" placeholder="e.g. Finish math homework" autocomplete="off"></div><div class="field"><label for="taskCategory">Category</label><select id="taskCategory"><option value="daily">Daily task</option><option value="school">Homework</option><option value="dance">Dance</option><option value="track">Track</option><option value="other">Other</option></select></div><div class="field"><label for="taskDate">Date / start date *</label><input type="date" id="taskDate" required min="1900-01-01" max="9999-12-31"></div><div class="field"><label for="taskTime">Time (optional)</label><input type="time" id="taskTime"></div><div class="field"><label for="taskRepeat">Repeat</label><select id="taskRepeat"><option value="once">One time</option><option value="daily">Every day</option><option value="weekdays">Monday-Friday</option><option value="weekly">Every week, same day</option><option value="custom">Selected days each week</option></select></div><div class="field full" id="customField" hidden><span class="field-label">Repeat on</span><div class="days-select" id="customDays"></div><small>Select the days of the week when this task occurs.</small></div><div class="field full" id="endField" hidden><label for="taskEnd">Repeat until (optional)</label><input type="date" id="taskEnd" min="1900-01-01" max="9999-12-31"><small>Leave blank for an ongoing routine, or enter the last day of practice season.</small></div><div class="field full"><label for="taskNotes">Notes (optional)</label><textarea id="taskNotes" maxlength="1000" placeholder="What to bring, assignment details, location, etc."></textarea></div></div></div><div class="dialog-footer"><div><button type="button" class="danger" id="deleteTask" hidden>Delete</button><button type="button" id="skipTask" hidden>Skip this date</button></div><div class="right"><button type="button" data-close="taskDialog">Cancel</button><button type="submit" class="primary" id="saveTaskBtn">Add task</button></div></div></form></dialog>
+<dialog id="settingsDialog"><div class="dialog-header"><div><h2>Settings &amp; backup</h2><p>Your planner stays on this device.</p></div><button class="ghost icon-only" data-close="settingsDialog" aria-label="Close"></button></div><div class="dialog-body"><div class="option-block"><h3>Make it yours</h3><div class="field"><label for="nameInput">Your name (optional)</label><input id="nameInput" maxlength="40" placeholder="Enter your first name" autocomplete="off"></div><button class="primary" id="saveName">Save name</button></div><div class="option-block"><h3>Protect your work</h3><p>Tasks, checkmarks, and reflections are stored on this device, not on the hosting server. Use the same installed app. Safari and the Home Screen app may have separate data. Removing the app, clearing website data, or device storage cleanup can remove your records. Export a backup from your old planner before switching, then import it here.</p><p>Export a backup regularly. Importing a backup replaces the current planner with the saved copy.</p><div class="option-actions"><button id="exportBtn">Export backup</button><button id="importBtn">Import backup</button><input type="file" id="importFile" accept=".json,application/json" hidden></div></div><div class="option-block"><h3>Install &amp; offline access</h3><p id="installInfo">On iPad, open the hosted address in Safari, tap Share, then Add to Home Screen. Enable Open as Web App if offered, and tap Add. Launch from the Home Screen while online until Offline ready appears, then test in Airplane Mode.</p><div class="option-actions"><button id="checkUpdate">Check for app update</button><button id="applyUpdate" hidden>Install available update</button></div><p id="updateInfo" class="ios-help" role="status"></p></div><div class="option-block"><h3>How to use My Week</h3><p>Add daily tasks, schoolwork, dance, track, and other plans. Choose repeat days for routines, and check each task when it's done. Use the arrows to visit any week. Your completion history is separate for each date.</p><p style="margin-bottom:0">To change a one-time item or a repeating routine, select its edit icon. To cancel one occurrence of a repeating task, use Skip this date. Changes to an entire routine may affect how past weeks are displayed.</p></div></div><div class="dialog-footer"><div class="right"><button class="primary" data-close="settingsDialog">Done</button></div></div></dialog>
+<dialog id="allDialog"><div class="dialog-header"><div><h2>All tasks &amp; routines</h2><p>Manage your one-time tasks and recurring schedules.</p></div><button class="ghost icon-only" data-close="allDialog" aria-label="Close"></button></div><div class="dialog-body" id="allList"></div><div class="dialog-footer"><div class="right"><button data-close="allDialog">Close</button><button id="allAdd" class="primary">Add task</button></div></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const ICONS={calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15l2 2 5-5"/>',plus:'<path d="M12 5v14M5 12h14"/>',left:'<path d="m15 18-6-6 6-6"/>',right:'<path d="m9 18 6-6-6-6"/>',check:'<path d="m5 12 4 4L19 6"/>',close:'<path d="m18 6-12 12M6 6l12 12"/>',edit:'<path d="m13.5 6.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20z"/>',repeat:'<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/>',spark:'<path d="m12 2 2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6L12 2zM19 15v6M16 18h6"/>',print:'<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6zM6 12h.01"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9 7 7m10 10 2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'};
+const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]||''}</svg>`;
+const CATS={daily:'Daily task',school:'Homework',dance:'Dance',track:'Track',other:'Other'};
+const REPEATS={once:'One time',daily:'Every day',weekdays:'Monday-Friday',weekly:'Every week',custom:'Selected weekdays'};
+const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const STORAGE='my_week_planner_v1';
+const escapeHTML=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dateKey=d=>`${String(d.getFullYear()).padStart(4,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function parseDate(s){const [y,m,d]=String(s).split('-').map(Number);const dt=new Date(2000,0,1,12);dt.setFullYear(y,m-1,d);return dt;}
+function validDate(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&s>='1900-01-01'&&s<='9999-12-31'&&dateKey(parseDate(s))===s;}
+function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x;}
+function monday(d){const x=new Date(d);x.setHours(12,0,0,0);return addDays(x,-((x.getDay()+6)%7));}
+const today=()=>dateKey(new Date());
+const initial=()=>({version:1,name:'',tasks:[],done:{},skipped:{},reflections:{},starterDismissed:false});
+function uniqueId(){return (globalThis.crypto?.randomUUID?.()||('t'+Date.now().toString(36)+Math.random().toString(36).slice(2)));}
+function normalize(raw){
+ if(!raw||raw.version!==1||!Array.isArray(raw.tasks)||!raw.done||typeof raw.done!=='object'||Array.isArray(raw.done))throw new Error('This is not a valid My Week backup.');
+ const s=initial();s.name=typeof raw.name==='string'?raw.name.slice(0,40):'';s.starterDismissed=!!raw.starterDismissed;
+ const ids=new Set();
+ for(const t of raw.tasks){if(!t||typeof t.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(t.id)||ids.has(t.id)||typeof t.title!=='string'||!t.title.trim()||!Object.hasOwn(CATS,t.category)||!Object.hasOwn(REPEATS,t.repeat)||!validDate(t.date))throw new Error('The backup contains an invalid task.');
+  if(t.end&&(!validDate(t.end)||t.end<t.date))throw new Error('Invalid repeat end date.');
+  if(t.time&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time)))throw new Error('Invalid task time.');
+  const days=Array.isArray(t.days)?[...new Set(t.days.filter(n=>Number.isInteger(n)&&n>=0&&n<=6))]:[];
+  if(t.repeat==='custom'&&!days.length)throw new Error('A repeating task has no weekdays.');
+  ids.add(t.id);s.tasks.push({id:t.id,title:t.title.trim().slice(0,120),category:t.category,date:t.date,time:t.time||'',repeat:t.repeat,days,end:t.repeat==='once'?'':t.end||'',notes:typeof t.notes==='string'?t.notes.slice(0,1000):''});
+ }
+ for(const [target,source] of [[s.done,raw.done],[s.skipped,raw.skipped]]){if(!source||typeof source!=='object'||Array.isArray(source))continue;for(const [key,value] of Object.entries(source)){const [id,date,...rest]=key.split('|');if(!rest.length&&value===true&&ids.has(id)&&validDate(date))target[key]=true;}}
+ if(raw.reflections&&typeof raw.reflections==='object'&&!Array.isArray(raw.reflections)){for(const [key,val] of Object.entries(raw.reflections)){if(validDate(key)&&val&&typeof val==='object')s.reflections[key]={win:typeof val.win==='string'?val.win.slice(0,1000):'',next:typeof val.next==='string'?val.next.slice(0,1000):''};}}
+ return s;
+}
+let state=initial(),storageOK=true,storageReadFailed=false;
+try{const raw=localStorage.getItem(STORAGE);if(raw){try{state=normalize(JSON.parse(raw));}catch(e){storageReadFailed=true;storageOK=false;}}else{localStorage.setItem(STORAGE,JSON.stringify(state));}}catch(e){storageOK=false;}
+let week=monday(new Date()),filter='all',view='today',editingId=null,editingDate=null,toastTimer;
+function updateStatus(){
+ $('saveStatus').classList.toggle('warn',!storageOK);$('saveStatus').innerHTML=storageOK?icon('check')+' Saved on this device':'Not saved locally';
+ $('storageWarning').hidden=storageOK;if(storageReadFailed)$('storageWarning').textContent='Existing saved data could not be read. It has not been overwritten. Export your current changes and import a valid backup to restore saving.';
+}
+function save(){try{if(storageReadFailed)throw new Error('Unreadable existing data');localStorage.setItem(STORAGE,JSON.stringify(state));storageOK=true;}catch(e){storageOK=false;}updateStatus();}
+function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2800);}
+const occurrenceKey=(t,d)=>`${t.id}|${d}`;
+function occurs(t,d){if(d<t.date||(t.end&&d>t.end)||state.skipped[occurrenceKey(t,d)])return false;const day=parseDate(d).getDay();switch(t.repeat){case 'once':return d===t.date;case 'daily':return true;case 'weekdays':return day>=1&&day<=5;case 'weekly':return day===parseDate(t.date).getDay();case 'custom':return t.days.includes(day);default:return false;}}
+function tasksFor(d){return state.tasks.filter(t=>occurs(t,d)).sort((a,b)=>Number(!!state.done[occurrenceKey(a,d)])-Number(!!state.done[occurrenceKey(b,d)])||(a.time||'99:99').localeCompare(b.time||'99:99')||a.title.localeCompare(b.title));}
+function timeLabel(s){if(!s)return '';const [h,m]=s.split(':').map(Number);return `${h%12||12}:${String(m).padStart(2,'0')} ${h>=12?'PM':'AM'}`;}
+function dateLabel(d){return parseDate(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});}
+function weekLabel(start,end){const fmt=(d,o)=>d.toLocaleDateString('en-US',o);if(start.getFullYear()!==end.getFullYear())return `${fmt(start,{month:'short',day:'numeric',year:'numeric'})} - ${fmt(end,{month:'short',day:'numeric',year:'numeric'})}`;if(start.getMonth()===end.getMonth())return `${fmt(start,{month:'long',day:'numeric'})} - ${end.getDate()}, ${end.getFullYear()}`;return `${fmt(start,{month:'short',day:'numeric'})} - ${fmt(end,{month:'short',day:'numeric',year:'numeric'})}`;}
+function taskHTML(t,d){const done=!!state.done[occurrenceKey(t,d)];const safeTitle=escapeHTML(t.title);return `<div class="task ${t.category}${done?' completed':''}"><input class="task-check" type="checkbox" ${done?'checked':''} data-check="${t.id}" data-date="${d}" aria-label="Mark ${safeTitle} ${done?'incomplete':'complete'} for ${dateLabel(d)}"><div class="task-main"><div class="task-title">${safeTitle}</div><div class="task-meta"><span class="category-pill">${CATS[t.category]}</span>${t.time?`<span class="task-time">${timeLabel(t.time)}</span>`:''}${t.repeat!=='once'?`<span title="Repeating routine" aria-label="Repeating routine" style="color:#8290a6;display:inline-flex">${icon('repeat').replace('class="icon"','class="icon" style="width:11px;height:11px"')}</span>`:''}</div>${t.notes?`<div class="task-notes" title="${escapeHTML(t.notes)}">${escapeHTML(t.notes)}</div>`:''}</div><button class="task-edit" data-edit="${t.id}" data-date="${d}" aria-label="Edit ${safeTitle}">${icon('edit')}</button></div>`;}
+function render(){
+ const start=dateKey(week),end=addDays(week,6),now=today();$('greeting').textContent=state.name?`Make this week yours, ${state.name}.`:'Make this week yours.';
+ $('weekTitle').textContent=weekLabel(week,end);$('weekSubtitle').textContent=start===dateKey(monday(new Date()))?'Your current week':'Viewing a different week';$('jumpDate').value=start;
+ $('starter').hidden=state.starterDismissed||state.tasks.length>0;
+ let total=0,completed=0,todayLeft=0,html='';
+ for(let i=0;i<7;i++){const day=addDays(week,i),d=dateKey(day),tasks=tasksFor(d),count=tasks.length,done=tasks.filter(t=>state.done[occurrenceKey(t,d)]).length;total+=count;completed+=done;if(d===now)todayLeft=count-done;
+  const visible=tasks.filter(t=>filter==='all'||(filter==='activities'?['dance','track'].includes(t.category):t.category===filter));const pct=count?100*done/count:0;
+  html+=`<section class="day${d===now?' today':''}" aria-label="${day.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}"><div class="day-head"><div class="day-label"><span class="day-name">${day.toLocaleDateString('en-US',{weekday:'short'})}</span>${d===now?'<span class="today-pill">TODAY</span>':''}</div><div class="day-date">${day.getDate()} <span class="day-month">${day.toLocaleDateString('en-US',{month:'short'})}</span></div><div class="day-progress"><div class="progress-line" aria-hidden="true"><span style="width:${pct}%"></span></div><small>${done}/${count}</small></div></div><div class="day-body">${visible.length?visible.map(t=>taskHTML(t,d)).join(''):`<div class="empty">${filter==='all'?'Nothing planned yet':'No tasks in this category'}</div>`}<button class="add-day" data-add="${d}" aria-label="Add task for ${dateLabel(d)}">${icon('plus')} Add task</button></div></section>`;
+ }
+ $('weekGrid').innerHTML=html;const pct=total?Math.round(completed/total*100):0;$('percent').textContent=pct+'%';$('ring').style.background=`conic-gradient(var(--green) ${pct*3.6}deg,#edf0f4 0)`;$('ring').setAttribute('aria-label',`${pct} percent complete`);$('statsNumber').textContent=`${completed} / ${total}`;
+ $('statsDetail').textContent=total===0?'No tasks planned yet':completed===total?'All tasks complete!':`${total-completed} remaining${start===dateKey(monday(new Date()))?' \u00b7 '+todayLeft+' today':''}`;
+ $('filters').innerHTML=[['all','All'],...Object.entries(CATS)].map(([id,label])=>`<button class="filter ${id==='all'?'':id}" data-filter="${id}" aria-pressed="${filter===id}">${id==='all'?'':'<span class="dot"></span>'}${label}</button>`).join('');
+ const r=state.reflections[start]||{};$('weeklyWin').value=r.win||'';$('weeklyNext').value=r.next||'';renderUpcoming();renderViews();updateStatus();
+}
+function renderUpcoming(){let items=[];const now=parseDate(today());for(let i=0;i<14;i++){const d=dateKey(addDays(now,i));for(const t of tasksFor(d)){if(!state.done[occurrenceKey(t,d)]&&['school','dance','track','other'].includes(t.category))items.push({t,d});}}
+ $('upcoming').innerHTML=items.length?items.slice(0,5).map(({t,d})=>`<div class="upcoming-item ${t.category}"><div class="upcoming-date"><span>${parseDate(d).toLocaleDateString('en-US',{month:'short'})}</span>${parseDate(d).getDate()}</div><div class="upcoming-name">${escapeHTML(t.title)}<small>${d===today()?'Today':parseDate(d).toLocaleDateString('en-US',{weekday:'long'})}${t.time?' &middot; '+timeLabel(t.time):''}</small></div><span class="category-pill">${CATS[t.category]}</span></div>`).join(''):'<p>No upcoming homework, practices, or events in the next 14 days. Add a date to your planner to see it here.</p>';
+}
+function goWeek(d){week=monday(d);render();}
+function setView(v){view=v;filter=v==='school'?'school':v==='activities'?'activities':'all';if(v==='today')week=monday(new Date());render();window.scrollTo({top:0,behavior:'instant'});}
+function weeklyCounts(w){const counts={total:0,done:0,days:0,perfect:0,by:{}};for(const c of Object.keys(CATS))counts.by[c]={total:0,done:0};for(let i=0;i<7;i++){const d=dateKey(addDays(w,i)),ts=tasksFor(d),done=ts.filter(t=>state.done[occurrenceKey(t,d)]).length;counts.total+=ts.length;counts.done+=done;if(d<=today()&&ts.length){counts.days++;if(done===ts.length)counts.perfect++;}for(const t of ts){counts.by[t.category].total++;if(state.done[occurrenceKey(t,d)])counts.by[t.category].done++;}}return counts;}
+function renderViews(){
+ document.querySelectorAll('[data-view]').forEach(b=>{if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ $('todayView').hidden=view!=='today';$('weekView').hidden=!['week','school','activities'].includes(view);$('progressView').hidden=view!=='progress';$('filters').hidden=view!=='week';$('upcomingPanel').hidden=view==='progress';$('reflectionPanel').hidden=!['week','progress'].includes(view);$('bottomPanels').style.gridTemplateColumns=view==='week'?'':'1fr';
+ if(view==='school'||view==='activities'){$('weekSubtitle').textContent=(view==='school'?'Homework':'Dance & track')+' | '+(dateKey(week)===dateKey(monday(new Date()))?'Current week':'Selected week');}
+ if(view==='today'){
+ const now=today(),ts=tasksFor(now),done=ts.filter(t=>state.done[occurrenceKey(t,now)]).length;$('todayDate').textContent=parseDate(now).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});$('todayCount').textContent=done+' of '+ts.length+' done';$('todayList').innerHTML=ts.length?ts.map(t=>taskHTML(t,now)).join(''):'<p>No tasks today. Add a responsibility or enjoy some free time.</p>';
+ let missed=[];for(let i=1;i<=30;i++){const d=dateKey(addDays(parseDate(now),-i));for(const t of tasksFor(d))if(t.category==='school'&&!state.done[occurrenceKey(t,d)])missed.push({t,d});}$('overdueList').innerHTML=missed.length?missed.map(({t,d})=>'<div><div class="past-label">Due '+dateLabel(d)+'</div>'+taskHTML(t,d)+'</div>').join(''):'<p>Nothing to catch up on. Nice work!</p>';
+ }
+ if(view==='progress'){
+ const a=weeklyCounts(week);$('reviewDate').textContent=weekLabel(week,addDays(week,6));$('reviewStats').innerHTML='<div class="review-stat"><strong>'+a.done+'</strong><span>Tasks completed</span></div><div class="review-stat"><strong>'+a.perfect+'</strong><span>Fully completed days</span></div>';
+ $('categoryReview').innerHTML=Object.entries(CATS).map(([c,label])=>{const {total,done}=a.by[c];return '<div class="review-line '+c+'"><div class="review-label"><span>'+label+'</span><strong>'+done+' / '+total+'</strong></div><div class="review-meter"><span style="width:'+(total?100*done/total:0)+'%"></span></div></div>';}).join('');
+ $('recentWeeks').innerHTML=Array.from({length:4},(_,i)=>{const w=addDays(week,-i*7),x=weeklyCounts(w),pct=x.total?Math.round(100*x.done/x.total):0;return '<div class="review-week"><button data-review-week="'+dateKey(w)+'">'+w.toLocaleDateString('en-US',{month:'short',day:'numeric'})+'</button><div class="review-meter"><span style="width:'+pct+'%"></span></div><span>'+(x.total?pct+'%':'--')+'</span></div>';}).join('');
+ }
+}
+function handleCheck(e){const input=e.target.closest('[data-check]');if(!input)return;const {check,date}=input.dataset;const key=check+'|'+date;if(input.checked)state.done[key]=true;else delete state.done[key];save();render();e.currentTarget.querySelector(`[data-check="${check}"][data-date="${date}"]`)?.focus({preventScroll:true});}
+function handleEdit(e){const b=e.target.closest('[data-edit]');if(b)openTask(b.dataset.date,b.dataset.edit);}
+function planNext(){view='week';filter='all';goWeek(addDays(monday(new Date()),7));window.scrollTo(0,0);}
+
+function setReflection(){const key=dateKey(week);state.reflections[key]={win:$('weeklyWin').value,next:$('weeklyNext').value};save();}
+function updateRepeat(){const rep=$('taskRepeat').value;$('customField').hidden=rep!=='custom';$('endField').hidden=rep==='once';$('taskEnd').min=$('taskDate').value||'1900-01-01';}
+function openTask(d,id=null){editingId=id;editingDate=d||null;const t=id?state.tasks.find(x=>x.id===id):null;if(id&&!t)return;
+ $('taskForm').reset();$('taskDialogTitle').textContent=t?(t.repeat==='once'?'Edit task':'Edit repeating routine'):'New task';$('taskDialogSub').textContent=t&&t.repeat!=='once'?'Changes to this routine can affect its past and future occurrences.':'Add a task, homework deadline, practice, or event.';
+ $('taskTitle').value=t?.title||'';$('taskCategory').value=t?.category||(filter==='activities'?'dance':filter==='all'?'daily':filter);$('taskDate').value=t?.date||d||today();$('taskTime').value=t?.time||'';$('taskRepeat').value=t?.repeat||'once';$('taskEnd').value=t?.end||'';$('taskNotes').value=t?.notes||'';
+ const picked=t?.days?.length?t.days:[parseDate($('taskDate').value).getDay()];document.querySelectorAll('[name="customDay"]').forEach(c=>c.checked=picked.includes(Number(c.value)));updateRepeat();$('deleteTask').hidden=!t;$('deleteTask').textContent=t?.repeat==='once'?'Delete task':'Delete routine';$('skipTask').hidden=!(t&&t.repeat!=='once'&&d);$('saveTaskBtn').textContent=t?'Save changes':'Add task';$('taskDialog').showModal();$('taskTitle').focus();}
+function defaultDate(){if(view==='today')return today();const now=today();return now>=dateKey(week)&&now<=dateKey(addDays(week,6))?now:dateKey(week);}
+function renderAll(){const tasks=[...state.tasks].sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title));$('allList').innerHTML=tasks.length?tasks.map(t=>`<div class="list-row ${t.category}"><span class="dot"></span><div class="list-name"><strong>${escapeHTML(t.title)}</strong><small>${CATS[t.category]} &middot; ${dateLabel(t.date)} &middot; ${REPEATS[t.repeat]}${t.repeat==='custom'?' ('+t.days.map(d=>DAYS[d]).join(', ')+')':''}${t.end?' until '+dateLabel(t.end):''}</small></div><button data-manage="${t.id}" aria-label="Edit ${escapeHTML(t.title)}">Edit</button></div>`).join(''):'<p style="font-size:13px;color:var(--muted)">You have no tasks yet. Add your first task to get started.</p>';}
+$('brandIcon').innerHTML=icon('calendar');$('starterIcon').innerHTML=icon('spark');$('newTaskBtn').insertAdjacentHTML('afterbegin',icon('plus'));$('settingsBtn').insertAdjacentHTML('afterbegin',icon('settings'));$('prevWeek').innerHTML=icon('left');$('nextWeek').innerHTML=icon('right');$('dismissStarter').innerHTML=icon('close');$('printBtn').insertAdjacentHTML('afterbegin',icon('print'));document.querySelectorAll('button[aria-label="Close"]').forEach(b=>b.innerHTML=icon('close'));
+$('customDays').innerHTML=[1,2,3,4,5,6,0].map(n=>`<label><input type="checkbox" name="customDay" value="${n}">${DAYS[n]}</label>`).join('');
+$('weekGrid').addEventListener('change',e=>{const input=e.target.closest('[data-check]');if(!input)return;const {check,date}=input.dataset;const key=`${check}|${date}`;if(input.checked)state.done[key]=true;else delete state.done[key];save();render();const next=$('weekGrid').querySelector(`[data-check="${check}"][data-date="${date}"]`);next?.focus({preventScroll:true});});
+$('weekGrid').addEventListener('click',e=>{const add=e.target.closest('[data-add]'),edit=e.target.closest('[data-edit]');if(add)openTask(add.dataset.add);else if(edit)openTask(edit.dataset.date,edit.dataset.edit);});
+$('filters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;render();$('filters').querySelector(`[data-filter="${filter}"]`)?.focus({preventScroll:true});}});
+$('prevWeek').onclick=()=>goWeek(addDays(week,-7));$('nextWeek').onclick=()=>goWeek(addDays(week,7));$('todayBtn').onclick=()=>goWeek(new Date());$('jumpDate').onchange=e=>{if(validDate(e.target.value))goWeek(parseDate(e.target.value));};$('printBtn').onclick=()=>window.print();$('newTaskBtn').onclick=()=>openTask(defaultDate());$('taskRepeat').onchange=updateRepeat;$('taskDate').onchange=updateRepeat;
+$('weeklyWin').addEventListener('input',setReflection);$('weeklyNext').addEventListener('input',setReflection);
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
+$('taskForm').addEventListener('submit',e=>{e.preventDefault();const title=$('taskTitle').value.trim(),date=$('taskDate').value,repeat=$('taskRepeat').value,end=repeat==='once'?'':$('taskEnd').value,days=[...document.querySelectorAll('[name="customDay"]:checked')].map(c=>Number(c.value));if(!title){$('taskTitle').focus();return;}if(!validDate(date)||end&&(!validDate(end)||end<date)){alert('Choose a valid date and a repeat end date on or after the start date.');return;}if(repeat==='custom'&&!days.length){alert('Select at least one repeat day.');return;}
+ const old=editingId?state.tasks.find(t=>t.id===editingId):null;const t={id:editingId||uniqueId(),title,category:$('taskCategory').value,date,time:$('taskTime').value,repeat,days,end,notes:$('taskNotes').value.trim()};
+ if(old){if(old.repeat==='once'&&t.repeat==='once'&&old.date!==t.date){const oldKey=occurrenceKey(old,old.date);if(state.done[oldKey]){state.done[occurrenceKey(t,t.date)]=true;delete state.done[oldKey];}}state.tasks=state.tasks.map(x=>x.id===old.id?t:x);}else state.tasks.push(t);
+ save();$('taskDialog').close();if(view==='today'&&date!==today()&&!old){view='week';filter='all';goWeek(parseDate(date));}else if(view!=='today'&&(!old||old.date!==date)){if(view==='school'&&t.category!=='school'||view==='activities'&&!['dance','track'].includes(t.category)){view='week';filter='all';}goWeek(parseDate(date));}else render();toast(old?'Task updated.':'Task added to your planner.');});
+$('deleteTask').onclick=()=>{const t=state.tasks.find(x=>x.id===editingId);if(!t)return;if(!confirm(`Delete "${t.title}"${t.repeat==='once'?'?':' and all its occurrences, including past completion history?'}`))return;state.tasks=state.tasks.filter(x=>x.id!==t.id);for(const obj of [state.done,state.skipped])for(const key of Object.keys(obj))if(key.startsWith(t.id+'|'))delete obj[key];save();$('taskDialog').close();render();toast('Task deleted.');};
+$('skipTask').onclick=()=>{const t=state.tasks.find(x=>x.id===editingId);if(!t||!editingDate)return;if(!confirm(`Skip "${t.title}" on ${dateLabel(editingDate)} only? The other dates will stay on your planner.`))return;state.skipped[occurrenceKey(t,editingDate)]=true;save();$('taskDialog').close();render();toast('This date was skipped.');};
+$('starterBtn').onclick=()=>{const d=defaultDate();for(const [title,category,repeat] of [['Check homework and upcoming assignments','school','weekdays'],['Pack school bag for tomorrow','daily','weekdays'],['Tidy my space for 10 minutes','daily','daily']])state.tasks.push({id:uniqueId(),title,category,date:d,time:'',repeat,days:[],end:'',notes:''});state.starterDismissed=true;save();render();toast('Starter routines added. Make them your own!');};$('dismissStarter').onclick=()=>{state.starterDismissed=true;save();render();};
+$('allTasksBtn').onclick=()=>{renderAll();$('allDialog').showModal();};$('allList').onclick=e=>{const b=e.target.closest('[data-manage]');if(b){$('allDialog').close();openTask(null,b.dataset.manage);}};$('allAdd').onclick=()=>{$('allDialog').close();openTask(defaultDate());};
+$('settingsBtn').onclick=()=>{$('nameInput').value=state.name;$('settingsDialog').showModal();};$('saveName').onclick=()=>{state.name=$('nameInput').value.trim();save();render();toast('Name updated.');};
+$('exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`my-week-backup-${today()}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Backup exported.');};
+$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>10*1024*1024)throw new Error('Backup file is too large.');const imported=normalize(JSON.parse(await file.text()));if(!confirm('Replace your current planner with this backup? Export your current planner first if you want to keep it.'))return;state=imported;storageReadFailed=false;$('storageWarning').textContent='Automatic saving is unavailable in this browser. Your changes are in memory only. Export a backup before closing this page.';save();$('settingsDialog').close();setView('today');toast('Backup restored.');}catch(err){alert('Could not import this backup: '+err.message);}};
+document.querySelectorAll('[data-view]').forEach(b=>{const v=b.dataset.view,svg={today:'<path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/>',week:ICONS.calendar,school:'<path d="M12 5v15M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3z"/>',activities:'<path d="m13 4 2 3 4 1M8 21l3-5-3-4 4-5M16 21l-2-7-3-2M3 13l4-3"/><circle cx="13" cy="3" r="1.5"/>',progress:'<path d="M4 20h16M7 17v-5M12 17V8M17 17V4"/>'}[v];b.insertAdjacentHTML('afterbegin','<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+svg+'</svg>');b.onclick=()=>setView(v);});
+for(const id of ['todayList','overdueList']){$(id).addEventListener('change',handleCheck);$(id).addEventListener('click',handleEdit);}
+$('todayAdd').onclick=()=>openTask(today());$('planWeek').onclick=()=>{week=monday(new Date());setView('week');};$('planNext').onclick=planNext;$('reviewPlan').onclick=planNext;
+$('reviewPrev').onclick=()=>goWeek(addDays(week,-7));$('reviewNext').onclick=()=>goWeek(addDays(week,7));$('reviewCurrent').onclick=()=>goWeek(new Date());$('reviewPrint').onclick=()=>print();$('recentWeeks').onclick=e=>{const b=e.target.closest('[data-review-week]');if(b)goWeek(parseDate(b.dataset.reviewWeek));};
+let lastDay=today();function refreshDay(){const now=today();if(now!==lastDay){if(view==='today')week=monday(new Date());lastDay=now;render();}}document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDay();});window.addEventListener('focus',refreshDay);setInterval(refreshDay,60000);
+render();
+</script>
+<script src="pwa.js" defer></script>
+</body>
+</html>
+
+{
+  "id": "./",
+  "name": "My Week - Personal Planner",
+  "short_name": "My Week",
+  "description": "Your offline weekly planner for school, activities and daily responsibilities.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#5754aa",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
+
+'use strict';
+(() => {
+  const status = document.getElementById('offlineStatus');
+  const info = document.getElementById('updateInfo');
+  const check = document.getElementById('checkUpdate');
+  const apply = document.getElementById('applyUpdate');
+  let registration, reloading = false, ready = false, version = '';
+  const show = () => {
+    status.classList.toggle('ready', ready);
+    status.textContent = ready ? 'Offline ready' + (navigator.onLine ? '' : ' | Offline') : (navigator.onLine ? 'Offline setup incomplete' : 'Offline setup needed');
+  };
+  async function verify() {
+    if (!navigator.serviceWorker.controller) { ready = false; show(); return; }
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(() => { channel.port1.close(); reject(new Error('No response')); }, 5000);
+        channel.port1.onmessage = e => { clearTimeout(timer); channel.port1.close(); resolve(e.data); };
+        navigator.serviceWorker.controller.postMessage({type:'CHECK_OFFLINE'}, [channel.port2]);
+      });
+      ready = !!result.ready; version = result.version || '';
+    } catch (_) { ready = false; }
+    show();
+    if (!ready && navigator.onLine) info.textContent = 'Offline files are not ready. Reopen the app while connected and check again.';
+  }
+  function waiting() {
+    apply.hidden = !registration?.waiting;
+    if (registration?.waiting) info.textContent = 'An update is ready. Save a backup first if desired, then install it.';
+  }
+  if (!window.isSecureContext || !('serviceWorker' in navigator) || location.protocol === 'file:') {
+    status.textContent = 'Offline setup requires hosted HTTPS';
+    info.textContent = 'Open the hosted HTTPS address (or localhost during testing). Opening the HTML file directly is not an installed PWA.';
+    check.disabled = true; return;
+  }
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); else verify(); });
+  window.addEventListener('online', verify);
+  window.addEventListener('offline', show);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) verify(); });
+  navigator.serviceWorker.register('./sw.js', {scope:'./', updateViaCache:'none'}).then(async reg => {
+    registration = reg; waiting();
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      installing?.addEventListener('statechange', () => { if (installing.state === 'installed') waiting(); if (installing.state === 'redundant' && !reg.active) { status.textContent = 'Offline setup failed'; info.textContent = 'Reconnect, reload, and try again.'; } });
+    });
+    await navigator.serviceWorker.ready; await verify(); waiting();
+  }).catch(() => { status.textContent = 'Offline setup failed'; info.textContent = 'Connect to the internet, open the HTTPS address again, and reload. Check that all app files were uploaded.'; });
+  check.onclick = async () => {
+    if (!navigator.onLine || !registration) { info.textContent = 'Connect to the internet and finish offline setup before checking for updates.'; return; }
+    check.disabled = true;
+    try { await registration.update(); await verify(); if (!registration.waiting && !registration.installing) info.textContent = ready ? 'Current version: ' + version + '. No update available.' : 'Offline setup is incomplete.'; waiting(); }
+    catch (_) { info.textContent = 'Could not check for updates. Try again while connected.'; }
+    finally { check.disabled = false; }
+  };
+  apply.onclick = () => {
+    if (!registration?.waiting) return;
+    if (!confirm('Install the app update and reload? Your saved planner data will stay on this device.')) return;
+    reloading = true; registration.waiting.postMessage({type:'SKIP_WAITING'});
+  };
+})();
+
+MY WEEK - IPAD WEB APP (PWA)
+Version 1.0.0
+
+START HERE
+This package contains the application files for a personal, offline-first
+planner. There is no account, server-side database, or external JavaScript.
+Host the files together at a stable HTTPS address; do not just open index.html
+in the iPad Files app. The web app uses a service worker to cache its own files.
+
+FREE HOSTING OPTION: GITHUB PAGES
+1. On your computer, extract this ZIP. Create a personal GitHub account if
+   you do not already have one, then create a new public repository named
+   my-week-planner. Use a personal account, not a work repository.
+2. Open the repository, choose Add file > Upload files (or the upload link
+   in an empty repository), and upload the extracted app files to the root:
+   index.html, pwa.js, sw.js, manifest.webmanifest, icon-180.png,
+   icon-192.png, icon-512.png, icon-maskable.png, and .nojekyll.
+   README.txt is optional. If your file picker hides .nojekyll, use
+   GitHub's Add file > Create new file to create .nojekyll at the root.
+   Do not upload the ZIP itself or any personal planner backup.
+3. Commit the files to the main branch. Go to Settings > Pages. Under
+   Build and deployment, choose Deploy from a branch, main, / (root), Save.
+4. Once GitHub shows the published URL, enable Enforce HTTPS if available.
+   A project URL normally looks like https://YOUR-USERNAME.github.io/my-week-planner/
+   Use the actual URL displayed by GitHub. The app must be served over HTTPS.
+   Official instructions:
+   https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+
+INSTALL ON IPAD
+1. Open the published HTTPS address in Safari on the iPad, while connected.
+2. Tap Share > Add to Home Screen (More may be needed). Enable Open as Web App
+   if offered. Tap Add. The purple calendar icon will appear on Home Screen.
+3. Open My Week from Home Screen while online. Wait for the header to say
+   Offline ready and Saved on this device. This confirms the app's files
+   were cached and the app is able to save data locally at that moment.
+4. Personalize from Settings & backup. If using the old planner, export its
+   JSON backup from the original browser and import it in the installed app.
+   Use Files or AirDrop to transfer the backup privately to her iPad.
+5. TEST BEFORE RELYING ON IT: add a sample task and check it off, enable
+   Airplane Mode and ensure Wi-Fi is off, fully close My Week, then launch it
+   from the Home Screen again. Verify the task still appears checked. Add a
+   second task while offline; close/reopen again and verify it is saved.
+   Turn off Airplane Mode and delete the sample tasks. If the app does not
+   open offline, reconnect, launch from the Home Screen, and check the status.
+   Apple instructions:
+   https://support.apple.com/guide/ipad/ipad8f1f7a29/ipados
+
+HOW TO USE
+Today: today's tasks, unfinished homework from the past 30 days, and planning.
+My Week: full weekly checklist with previous/next week and category filters.
+Homework: school items in the chosen week. Activities: dance and track.
+Progress: category completion totals, fully completed days, the chosen week
+and three previous weeks, a printable parent review, and weekly reflections.
+Use Add task for one-time tasks or recurring daily/weekly/selected-day tasks.
+Set an end date when an activity season ends. Each occurrence has its own
+checkmark. To change one date, edit it and use Skip this date, then add a new
+one-time task if needed. Editing or deleting a recurring definition can
+change the historical schedule. Prefer ending the routine and adding a new
+one when its pattern changes, and keep periodic backups.
+
+PRIVACY & BACKUPS
+The hosted application code is public if using GitHub Pages. The planner's
+name, tasks, notes, dates, checkmarks and reflections are stored locally on
+her device using localStorage. They are not sent to the host. The host may
+keep ordinary access logs. There is no cross-device sync or separate parent
+login. The Home Screen app and Safari may have separate storage; enter actual
+information only after installing the app. Clearing website data, deleting
+or reinstalling the app, or storage eviction may erase data. Export a JSON
+backup regularly using Settings & backup; save in Files or another trusted
+location. Importing a backup replaces current data after confirmation. A
+backup contains personal information and should never be uploaded publicly.
+
+UPDATES
+Keep the same HTTPS origin and app location to preserve local data. Back up
+first. To modify the application, replace the relevant files on the host and
+change VERSION in sw.js with each release so the service worker refreshes
+its cache. In Settings & backup, check for updates and install an available
+update. If necessary, close all instances of the app and reopen while online.
+
+TESTING AND LIMITATIONS
+The interface was tested at 820x1180, 1180x820 and 390x844 browser viewports.
+Browser simulation verified task creation, repeating schedules, separate
+weekly checkmarks, category views, progress totals, reflections and importing
+a compatible backup with simulated local storage. The service worker's logic
+was tested with a mock cache and offline fetch environment. The available
+managed browser blocked real localhost navigation; actual installation,
+Safari storage persistence, and offline reopening on a physical iPad are not
+verified. Complete the Airplane Mode test above before using it for real work.
